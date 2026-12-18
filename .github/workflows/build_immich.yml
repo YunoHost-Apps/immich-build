@@ -19,6 +19,10 @@ on:
   schedule:
     - cron: '0 2 * * *'
 
+  concurrency:
+    group: build-immich
+    cancel-in-progress: false
+
 jobs:
 
   ##########################################################################
@@ -28,6 +32,9 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
+      release_version: ${{ steps.check-version.outputs.release_version }}
+      release_tag:     ${{ steps.check-version.outputs.release_tag }}
+
       immich_version:  ${{ steps.get-versions.outputs.immich_version }}
       node_version:    ${{ steps.get-versions.outputs.node_version }}
       pnpm_version:    ${{ steps.get-versions.outputs.pnpm_version }}
@@ -111,16 +118,41 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Check if release already exists
+      - name: Check if release already exists / compute release version
         id: check-version
         shell: bash
         run: |
-          TAG="immich-v${{ steps.get-versions.outputs.immich_version }}"
-          if git ls-remote --exit-code --tags origin "$TAG" ; then
-            echo "should_build=false" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          BASE="${{ steps.get-versions.outputs.immich_version }}"
+
+          # Tous les tags immich-v<BASE>* existants sur le dépôt
+          TAGS=$(git ls-remote --tags --refs origin "immich-v${BASE}*" \
+            | awk '{print $2}' | sed 's@^refs/tags/@@')
+
+          # Version échappée pour la regex (les points, etc.)
+          BASE_RE=$(printf '%s' "$BASE" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
+
+          if ! grep -qxE "immich-v${BASE_RE}" <<< "$TAGS"; then
+            # Première release pour cette version
+            RELEASE_VERSION="$BASE"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            # Cron : déjà publiée => on ne reconstruit pas
+            # (supprimer ce bloc elif pour incrémenter aussi en cron)
+            echo "Release immich-v${BASE} already exists, skipping (schedule)."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
           else
-            echo "should_build=true" >> $GITHUB_OUTPUT
+            # Manuel : on cherche le suffixe -N le plus élevé et on incrémente
+            MAX=$( (grep -xE "immich-v${BASE_RE}-+" <<< "$TAGS" || true) \
+              | sed -E 's/.*-(+)$/\1/' | sort -n | tail -n1)
+            NEXT=$(( ${MAX:-1} + 1 ))
+            RELEASE_VERSION="${BASE}-${NEXT}"
           fi
+
+          echo "Release version: $RELEASE_VERSION"
+          echo "should_build=true"                       >> "$GITHUB_OUTPUT"
+          echo "release_version=$RELEASE_VERSION"        >> "$GITHUB_OUTPUT"
+          echo "release_tag=immich-v$RELEASE_VERSION"    >> "$GITHUB_OUTPUT"
 
       - name: Build matrix
         id: set-matrix
@@ -345,6 +377,7 @@ jobs:
             arm64) FFMPEG_ARCH="linuxarm64" ;;
             *) echo "Architecture not supported: ${{ matrix.arch }}" >&2; exit 1 ;;
           esac
+          FFMPEG_VERSION="${{ needs.prepare.outputs.ffmpeg_version }}"
           FFMPEG_ASSET="jellyfin-ffmpeg_${FFMPEG_VERSION}_portable_${FFMPEG_ARCH}-gpl.tar.xz"
           FFMPEG_URL="https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v${FFMPEG_VERSION}/${FFMPEG_ASSET}"
           curl $CURL_OPTS -o "/tmp/$FFMPEG_ASSET" "$FFMPEG_URL"
@@ -495,9 +528,9 @@ jobs:
         shell: bash
         run: |
           echo "::group::📦 Creating final tarball"
-          immich="${{ needs.prepare.outputs.immich_version }}"
+          release="${{ needs.prepare.outputs.release_version }}"
           cd /var/www
-          tar czf "immich-v${immich}-${{ matrix.debian }}-${{ matrix.arch }}.tar.gz" immich
+          tar czf "immich-v${release}-${{ matrix.debian }}-${{ matrix.arch }}.tar.gz" immich
           mv immich-v*.tar.gz /tmp/
           echo "::endgroup::"
 
@@ -525,12 +558,14 @@ jobs:
           peak_ram="${{ steps.build-immich.outputs.peak_ram }}"
           disk_used="${{ steps.build-immich.outputs.disk_used }}"
           repo="${{ github.repository }}"
-          tag="immich-v${immich}"
-          file="immich-v${immich}-${distro}-${arch}.tar.gz"
+          release="${{ needs.prepare.outputs.release_version }}"
+          tag="${{ needs.prepare.outputs.release_tag }}"
+          file="immich-v${release}-${distro}-${arch}.tar.gz"
           url="https://github.com/${repo}/releases/download/${tag}/${file}"
           sha=$(sha256sum "/tmp/${file}" | awk '{print $1}')
 
           jq -n \
+            --arg release "$release" \
             --arg distro "$distro" \
             --arg arch "$arch" \
             --arg file "$file" \
@@ -548,6 +583,7 @@ jobs:
             --arg disk_used "$disk_used" \
             '
             {
+              release_version: $release
               distro:          $distro,
               arch:            $arch,
               file:            $file,
@@ -621,6 +657,7 @@ jobs:
           set -euo pipefail
           echo "::group::📦 Building final global manifest JSON"
 
+          release="${{ needs.prepare.outputs.release_version }}"
           immich="${{ needs.prepare.outputs.immich_version }}"
           ffmpeg="${{ needs.prepare.outputs.ffmpeg_version }}"
           node="${{ needs.prepare.outputs.node_version }}"
@@ -644,10 +681,11 @@ jobs:
           echo "peak_ram=$peak_ram"   >> "$GITHUB_OUTPUT"
           echo "disk_used=$disk_used" >> "$GITHUB_OUTPUT"
 
-          outfile="/tmp/immich-v${immich}-manifest.json"
+          outfile="/tmp/immich-v${release}-manifest.json"
 
           # Base JSON
           jq -n \
+            --arg release "$release" \
             --arg immich "$immich" \
             --arg ffmpeg "$ffmpeg" \
             --arg node "$node" \
@@ -659,16 +697,17 @@ jobs:
             --arg peak_ram "$peak_ram" \
             --arg disk_used "$disk_used" \
             '{
-              immich_version: $immich,
-              ffmpeg_version: $ffmpeg,
-              node_version:   $node,
-              pnpm_version:   $pnpm,
-              python_version: $python,
-              mise_version:   $mise,
-              uv_version:     $uv,
-              exec_time:      $exec_time,
-              peak_ram:       $peak_ram,
-              disk_used:      $disk_used
+              release_version: $release,
+              immich_version:  $immich,
+              ffmpeg_version:  $ffmpeg,
+              node_version:    $node,
+              pnpm_version:    $pnpm,
+              python_version:  $python,
+              mise_version:    $mise,
+              uv_version:      $uv,
+              exec_time:       $exec_time,
+              peak_ram:        $peak_ram,
+              disk_used:       $disk_used
             }' > "$outfile"
 
           # Inject per-distro / per-arch metadata
@@ -739,11 +778,11 @@ jobs:
       - name: 🚀 Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: immich-v${{ needs.prepare.outputs.immich_version }}
-          name:     "immich v${{ needs.prepare.outputs.immich_version }}"
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name:     "immich v${{ needs.prepare.outputs.release_version }}"
           files:    artifacts/**/*
           body: |
-            ## 🚀 immich v${{ needs.prepare.outputs.immich_version }} for YunoHost
+            ## 🚀 immich v${{ needs.prepare.outputs.release_version }} for YunoHost
 
             This release was automatically built using the multi‑architecture build workflow.
 
