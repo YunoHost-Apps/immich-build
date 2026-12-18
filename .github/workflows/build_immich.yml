@@ -580,7 +580,7 @@ jobs:
             --arg disk_used "$disk_used" \
             '
             {
-              release_version: $release
+              release_version: $release,
               distro:          $distro,
               arch:            $arch,
               file:            $file,
