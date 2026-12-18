@@ -19,9 +19,9 @@ on:
   schedule:
     - cron: '0 2 * * *'
 
-  concurrency:
-    group: build-immich
-    cancel-in-progress: false
+concurrency:
+  group: build-immich
+  cancel-in-progress: false
 
 jobs:
 
