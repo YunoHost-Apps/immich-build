@@ -71,7 +71,7 @@ jobs:
           if [ -n "${{ github.event.inputs.immich_version }}" ]; then
             # Manual mode with version in immich_version input
             IMMICH_VERSION="${{ github.event.inputs.immich_version }}"
-            IMMICH_VERSION="${IMMICH_VERSION#v}"						
+            IMMICH_VERSION="${IMMICH_VERSION#v}"
           else
             # Cron or manual mode without version in input => use latest
             IMMICH_VERSION=$(curl -sIL https://github.com/immich-app/immich/releases/latest \
@@ -125,28 +125,19 @@ jobs:
           set -euo pipefail
           BASE="${{ steps.get-versions.outputs.immich_version }}"
 
-          # Tous les tags immich-v<BASE>* existants sur le dépôt
-          TAGS=$(git ls-remote --tags --refs origin "immich-v${BASE}*" \
-            | awk '{print $2}' | sed 's@^refs/tags/@@')
+          # Retrieve all existing tags containing <BASE>
+          TAGS_COUNT=$(git ls-remote --tags https://github.com/YunoHost-Apps/immich-build \
+            | sed 's/.*immich-v//' | grep ${BASE} | wc -l)
 
-          # Version échappée pour la regex (les points, etc.)
-          BASE_RE=$(printf '%s' "$BASE" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
-
-          if ! grep -qxE "immich-v${BASE_RE}" <<< "$TAGS"; then
-            # Première release pour cette version
+          if [ "$TAGS_COUNT" -eq "0" ]; then
+            # First release for that version
             RELEASE_VERSION="$BASE"
           elif [ "${{ github.event_name }}" = "schedule" ]; then
-            # Cron : déjà publiée => on ne reconstruit pas
-            # (supprimer ce bloc elif pour incrémenter aussi en cron)
             echo "Release immich-v${BASE} already exists, skipping (schedule)."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
             exit 0
           else
-            # Manuel : on cherche le suffixe -N le plus élevé et on incrémente
-            MAX=$( (grep -xE "immich-v${BASE_RE}-+" <<< "$TAGS" || true) \
-              | sed -E 's/.*-(+)$/\1/' | sort -n | tail -n1)
-            NEXT=$(( ${MAX:-1} + 1 ))
-            RELEASE_VERSION="${BASE}-${NEXT}"
+            RELEASE_VERSION="${BASE}-$(( $TAGS_COUNT + 1 ))"
           fi
 
           echo "Release version: $RELEASE_VERSION"
@@ -214,12 +205,6 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Install pnpm and Node.js
-        uses: pnpm/setup@v3
-        with:
-          version: ${{ needs.prepare.outputs.pnpm_version }}
-          runtime: node@${{ needs.prepare.outputs.node_version }}
-
       - name: Install build deps
         run: |
           apt-get update
@@ -276,13 +261,29 @@ jobs:
             libraw-dev \
             jq
 
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ needs.prepare.outputs.node_version }}
+
+      - name: Install pnpm
+        run: |
+          corepack enable --install-directory=/usr/local/bin
+          corepack use pnpm@${{ needs.prepare.outputs.pnpm_version }}
+
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@v3
+        with:
+          version: ${{ needs.prepare.outputs.pnpm_version }}
+          runtime: node@${{ needs.prepare.outputs.node_version }}
+
       - name: Install mise
         uses: jdx/mise-action@v4
         with:
           version: ${{ needs.prepare.outputs.mise_version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@v10
         with:
           version: ${{ needs.prepare.outputs.uv_version }}
 
