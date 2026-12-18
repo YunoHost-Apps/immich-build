@@ -219,7 +219,6 @@ jobs:
         with:
           version: ${{ needs.prepare.outputs.pnpm_version }}
           runtime: node@${{ needs.prepare.outputs.node_version }}
-          cache: true
 
       - name: Install build deps
         run: |
