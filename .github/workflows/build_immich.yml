@@ -482,8 +482,8 @@ jobs:
             --python "${{ needs.prepare.outputs.python_version }}" \
             --managed-python
           source "$ml_dir/venv/bin/activate"
-          uv sync --offline --locked --active --extra cpu --no-dev --upgrade-package watchfiles || \
-            uv sync --locked --active --extra cpu --no-dev --upgrade-package watchfiles
+          uv sync --offline --active --extra cpu --no-dev --upgrade-package watchfiles || \
+            uv sync --active --extra cpu --no-dev --upgrade-package watchfiles
           cp -a ann "$ml_dir/"
           cp -a immich_ml "$ml_dir/"
           echo "::endgroup::"
