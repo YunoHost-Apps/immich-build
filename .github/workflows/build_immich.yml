@@ -141,7 +141,7 @@ jobs:
 
           # Retrieve all existing tags containing <BASE>
           TAGS_COUNT=$(git ls-remote --tags https://github.com/YunoHost-Apps/immich-build \
-            | sed 's/.*immich-v//' | grep -F -c ${BASE})
+            | sed 's/.*immich-v//' | grep -F -c -- "$BASE" || test "$?" -eq 1)
 
           echo "tags_count=$TAGS_COUNT"                       >> "$GITHUB_OUTPUT"
 
