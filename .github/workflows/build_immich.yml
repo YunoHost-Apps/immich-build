@@ -667,6 +667,7 @@ jobs:
           mise="${{ needs.prepare.outputs.mise_version }}"
           uv="${{ needs.prepare.outputs.uv_version }}"
           python="${{ needs.prepare.outputs.python_version }}"
+          rust="${{ needs.prepare.outputs.rust_toolchain }}"
 
           first_meta=$(ls meta/meta-*.json 2>/dev/null | head -n1 || true)
           if [ -n "$first_meta" ]; then
@@ -695,6 +696,7 @@ jobs:
             --arg python "$python" \
             --arg mise "$mise" \
             --arg uv "$uv" \
+            --arg rust "$rust" \
             --arg exec_time "$exec_time" \
             --arg peak_ram "$peak_ram" \
             --arg disk_used "$disk_used" \
@@ -707,6 +709,7 @@ jobs:
               python_version:  $python,
               mise_version:    $mise,
               uv_version:      $uv,
+              rust_toolchain:  $rust,
               exec_time:       $exec_time,
               peak_ram:        $peak_ram,
               disk_used:       $disk_used
@@ -808,6 +811,7 @@ jobs:
             - mise: `${{ needs.prepare.outputs.mise_version }}`
             - uv: `${{ needs.prepare.outputs.uv_version }}`
             - Python: `${{ needs.prepare.outputs.python_version }}`
+            - Rust: `${{ needs.prepare.outputs.rust_toolchain }}`
 
             ---
 
