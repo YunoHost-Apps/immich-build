@@ -276,16 +276,6 @@ jobs:
             jq \
             nasm
 
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ needs.prepare.outputs.node_version }}
-
-      - name: Install pnpm
-        run: |
-          corepack enable --install-directory=/usr/local/bin
-          corepack use pnpm@${{ needs.prepare.outputs.pnpm_version }}
-
       - name: Install pnpm and Node.js
         uses: pnpm/setup@v3
         with:
