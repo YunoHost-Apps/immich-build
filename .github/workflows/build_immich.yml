@@ -284,7 +284,6 @@ jobs:
         with:
           version: ${{ needs.prepare.outputs.pnpm_version }}
           runtime: node@${{ needs.prepare.outputs.node_version }}
-          build-warnings: allow
 
       - name: Install mise
         uses: jdx/mise-action@v4
@@ -301,6 +300,7 @@ jobs:
         with:
           toolchain: ${{ needs.prepare.outputs.rust_toolchain }}
           components: ${{ needs.prepare.outputs.rust_components }}
+          build-warnings: allow
 
 
 
