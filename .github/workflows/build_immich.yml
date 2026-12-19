@@ -201,7 +201,6 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
       CI: 1
       CURL_OPTS: "--fail --location --retry 3 --retry-delay 2"
-      CARGO_BUILD_WARNINGS: allow
 
     outputs:
       exec_time:    ${{ steps.build-immich.outputs.exec_time }}
@@ -279,6 +278,7 @@ jobs:
         with:
           version: ${{ needs.prepare.outputs.pnpm_version }}
           runtime: node@${{ needs.prepare.outputs.node_version }}
+          build-warnings: allow
 
       - name: Install mise
         uses: jdx/mise-action@v4
