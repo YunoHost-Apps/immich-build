@@ -136,14 +136,16 @@ jobs:
         id: check-version
         shell: bash
         run: |
-          set -euo pipefail
           BASE="${{ steps.get-versions.outputs.immich_version }}"
 
           # Retrieve all existing tags containing <BASE>
           TAGS_COUNT=$(git ls-remote --tags https://github.com/YunoHost-Apps/immich-build \
             | sed 's/.*immich-v//' | grep ${BASE} | wc -l)
 
-          if [ "$TAGS_COUNT" -eq "0" ]; then
+          echo "Tags count: $TAGS_COUNT"
+          echo "Event name: ${{ github.event_name }}"
+
+          if [ "$TAGS_COUNT" = "0" ]; then
             # First release for that version
             RELEASE_VERSION="$BASE"
           elif [ "${{ github.event_name }}" = "schedule" ]; then
