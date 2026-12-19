@@ -201,6 +201,7 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
       CI: 1
       CURL_OPTS: "--fail --location --retry 3 --retry-delay 2"
+      CARGO_BUILD_WARNINGS: allow
 
     outputs:
       exec_time:    ${{ steps.build-immich.outputs.exec_time }}
@@ -432,11 +433,7 @@ jobs:
           ######################################################################
           echo "::group::🛠️ Building immich server"
           cd "$source_dir/server"
-          export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-          export CI=1
-          pnpm --filter @immich/native-core exec napi build \
-            --platform --release --esm --no-const-enum -o dist \
-            --features native_core/avif
+          pnpm --filter @immich/native-core build
           pnpm --filter @immich/sdk --filter @immich/plugin-sdk --filter immich build
           pnpm --filter immich --prod --no-optional deploy "$app_dir"
           cp "$app_dir/package.json" "$app_dir/bin/"
@@ -485,12 +482,11 @@ jobs:
             --python "${{ needs.prepare.outputs.python_version }}" \
             --managed-python
           source "$ml_dir/venv/bin/activate"
-          uv sync --offline --locked --active --extra cpu --no-dev || \
-            uv sync --locked --active --extra cpu --no-dev
+          uv sync --offline --locked --active --extra cpu --no-dev --upgrade-package watchfiles || \
+            uv sync --locked --active --extra cpu --no-dev --upgrade-package watchfiles
           cp -a ann "$ml_dir/"
           cp -a immich_ml "$ml_dir/"
           echo "::endgroup::"
-
 
           ######################################################################
           # CLEANUP
