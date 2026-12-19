@@ -1,4 +1,4 @@
-name: Build immich with libvips (multi-arch)
+name: Build immich with libvips and jellyfin-ffmpeg (multi-arch)
 
 on:
   workflow_dispatch:
@@ -19,6 +19,10 @@ on:
   schedule:
     - cron: '0 2 * * *'
 
+concurrency:
+  group: build-immich
+  cancel-in-progress: false
+
 jobs:
 
   ##########################################################################
@@ -28,6 +32,9 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
+      release_version: ${{ steps.check-version.outputs.release_version }}
+      release_tag:     ${{ steps.check-version.outputs.release_tag }}
+
       immich_version:  ${{ steps.get-versions.outputs.immich_version }}
       node_version:    ${{ steps.get-versions.outputs.node_version }}
       pnpm_version:    ${{ steps.get-versions.outputs.pnpm_version }}
@@ -36,6 +43,7 @@ jobs:
       python_version:  ${{ steps.get-versions.outputs.python_version }}
       libheif_version: ${{ steps.get-versions.outputs.libheif_version }}
       vips_version:    ${{ steps.get-versions.outputs.vips_version }}
+      ffmpeg_version:    ${{ steps.get-versions.outputs.ffmpeg_version }}
       should_build:    ${{ steps.check-version.outputs.should_build }}
       matrix_debian:   ${{ steps.set-matrix.outputs.matrix_debian }}
       matrix_arch:     ${{ steps.set-matrix.outputs.matrix_arch }}
@@ -43,6 +51,7 @@ jobs:
       install_dir:     /var/www/immich
       source_dir:      /var/www/immich/source
       vips_dir:        /var/www/immich/vips
+      ffmpeg_dir:      /var/www/immich/ffmpeg
       app_dir:         /var/www/immich/immich/app
       plugin_dir:      /var/www/immich/immich/app/plugins/immich-plugin-core
       ml_dir:          /var/www/immich/immich/app/machine-learning
@@ -62,7 +71,7 @@ jobs:
           if [ -n "${{ github.event.inputs.immich_version }}" ]; then
             # Manual mode with version in immich_version input
             IMMICH_VERSION="${{ github.event.inputs.immich_version }}"
-            IMMICH_VERSION="${IMMICH_VERSION#v}"						
+            IMMICH_VERSION="${IMMICH_VERSION#v}"
           else
             # Cron or manual mode without version in input => use latest
             IMMICH_VERSION=$(curl -sIL https://github.com/immich-app/immich/releases/latest \
@@ -103,18 +112,38 @@ jobs:
             | jq -r '.tag_name' | sed 's@^v@@')
           echo "vips_version=$VIPS_LATEST_VERSION_RELEASED" >> $GITHUB_OUTPUT
 
+          FFMPEG_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+            | tomlq -r '.tools."github:jellyfin/jellyfin-ffmpeg".version')
+          echo "ffmpeg_version=$FFMPEG_VERSION" >> $GITHUB_OUTPUT
+
       - uses: actions/checkout@v7
 
-      - name: Check if release already exists
+      - name: Check if release already exists / compute release version
         id: check-version
         shell: bash
         run: |
-          TAG="immich-v${{ steps.get-versions.outputs.immich_version }}"
-          if git ls-remote --exit-code --tags origin "$TAG" ; then
-            echo "should_build=false" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          BASE="${{ steps.get-versions.outputs.immich_version }}"
+
+          # Retrieve all existing tags containing <BASE>
+          TAGS_COUNT=$(git ls-remote --tags https://github.com/YunoHost-Apps/immich-build \
+            | sed 's/.*immich-v//' | grep ${BASE} | wc -l)
+
+          if [ "$TAGS_COUNT" -eq "0" ]; then
+            # First release for that version
+            RELEASE_VERSION="$BASE"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "Release immich-v${BASE} already exists, skipping (schedule)."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
           else
-            echo "should_build=true" >> $GITHUB_OUTPUT
+            RELEASE_VERSION="${BASE}-$(( $TAGS_COUNT + 1 ))"
           fi
+
+          echo "Release version: $RELEASE_VERSION"
+          echo "should_build=true"                       >> "$GITHUB_OUTPUT"
+          echo "release_version=$RELEASE_VERSION"        >> "$GITHUB_OUTPUT"
+          echo "release_tag=immich-v$RELEASE_VERSION"    >> "$GITHUB_OUTPUT"
 
       - name: Build matrix
         id: set-matrix
@@ -176,11 +205,6 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ needs.prepare.outputs.node_version }}
-
       - name: Install build deps
         run: |
           apt-get update
@@ -237,10 +261,21 @@ jobs:
             libraw-dev \
             jq
 
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ needs.prepare.outputs.node_version }}
+
       - name: Install pnpm
         run: |
           corepack enable --install-directory=/usr/local/bin
           corepack use pnpm@${{ needs.prepare.outputs.pnpm_version }}
+
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@v3
+        with:
+          version: ${{ needs.prepare.outputs.pnpm_version }}
+          runtime: node@${{ needs.prepare.outputs.node_version }}
 
       - name: Install mise
         uses: jdx/mise-action@v4
@@ -248,7 +283,7 @@ jobs:
           version: ${{ needs.prepare.outputs.mise_version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
         with:
           version: ${{ needs.prepare.outputs.uv_version }}
 
@@ -279,6 +314,7 @@ jobs:
           install_dir="${{ needs.prepare.outputs.install_dir }}"
           source_dir="${{ needs.prepare.outputs.source_dir }}"
           vips_dir="${{ needs.prepare.outputs.vips_dir }}"
+          ffmpeg_dir="${{ needs.prepare.outputs.ffmpeg_dir }}"
           app_dir="${{ needs.prepare.outputs.app_dir }}"
           plugin_dir="${{ needs.prepare.outputs.plugin_dir }}"
           ml_dir="${{ needs.prepare.outputs.ml_dir }}"
@@ -325,6 +361,25 @@ jobs:
           cd vips-*
           meson setup build --prefix="$vips_dir" --libdir=lib -Dintrospection=disabled -Dtiff=disabled
           ninja -C build install
+          echo "::endgroup::"
+
+
+          ######################################################################
+          # JELLYFIN-FFMPEG
+          ######################################################################
+          echo "::group::🪼 Downloading jellyfin-ffmpeg static binaries"
+          mkdir -p "$ffmpeg_dir"
+          case "${{ matrix.arch }}" in
+            amd64) FFMPEG_ARCH="linux64" ;;
+            arm64) FFMPEG_ARCH="linuxarm64" ;;
+            *) echo "Architecture not supported: ${{ matrix.arch }}" >&2; exit 1 ;;
+          esac
+          FFMPEG_VERSION="${{ needs.prepare.outputs.ffmpeg_version }}"
+          FFMPEG_ASSET="jellyfin-ffmpeg_${FFMPEG_VERSION}_portable_${FFMPEG_ARCH}-gpl.tar.xz"
+          FFMPEG_URL="https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v${FFMPEG_VERSION}/${FFMPEG_ASSET}"
+          curl $CURL_OPTS -o "/tmp/$FFMPEG_ASSET" "$FFMPEG_URL"
+          tar -xJf "/tmp/$FFMPEG_ASSET" --directory="$ffmpeg_dir"
+          rm -f "/tmp/$FFMPEG_ASSET"
           echo "::endgroup::"
 
 
@@ -470,9 +525,9 @@ jobs:
         shell: bash
         run: |
           echo "::group::📦 Creating final tarball"
-          immich="${{ needs.prepare.outputs.immich_version }}"
+          release="${{ needs.prepare.outputs.release_version }}"
           cd /var/www
-          tar czf "immich-v${immich}-${{ matrix.debian }}-${{ matrix.arch }}.tar.gz" immich
+          tar czf "immich-v${release}-${{ matrix.debian }}-${{ matrix.arch }}.tar.gz" immich
           mv immich-v*.tar.gz /tmp/
           echo "::endgroup::"
 
@@ -490,6 +545,7 @@ jobs:
           distro="${{ matrix.debian }}"
           arch="${{ matrix.arch }}"
           immich="${{ needs.prepare.outputs.immich_version }}"
+          ffmpeg="${{ needs.prepare.outputs.ffmpeg_version }}"
           node="${{ needs.prepare.outputs.node_version }}"
           pnpm="${{ needs.prepare.outputs.pnpm_version }}"
           mise="${{ needs.prepare.outputs.mise_version }}"
@@ -499,18 +555,21 @@ jobs:
           peak_ram="${{ steps.build-immich.outputs.peak_ram }}"
           disk_used="${{ steps.build-immich.outputs.disk_used }}"
           repo="${{ github.repository }}"
-          tag="immich-v${immich}"
-          file="immich-v${immich}-${distro}-${arch}.tar.gz"
+          release="${{ needs.prepare.outputs.release_version }}"
+          tag="${{ needs.prepare.outputs.release_tag }}"
+          file="immich-v${release}-${distro}-${arch}.tar.gz"
           url="https://github.com/${repo}/releases/download/${tag}/${file}"
           sha=$(sha256sum "/tmp/${file}" | awk '{print $1}')
 
           jq -n \
+            --arg release "$release" \
             --arg distro "$distro" \
             --arg arch "$arch" \
             --arg file "$file" \
             --arg url "$url" \
             --arg sha256 "$sha" \
             --arg immich "$immich" \
+            --arg ffmpeg "$ffmpeg" \
             --arg node "$node" \
             --arg pnpm "$pnpm" \
             --arg python "$python" \
@@ -521,12 +580,14 @@ jobs:
             --arg disk_used "$disk_used" \
             '
             {
+              release_version: $release,
               distro:          $distro,
               arch:            $arch,
               file:            $file,
               url:             $url,
               sha256:          $sha256,
               immich_version:  $immich,
+              ffmpeg_version:  $ffmpeg,
               node_version:    $node,
               pnpm_version:    $pnpm,
               python_version:  $python,
@@ -593,7 +654,9 @@ jobs:
           set -euo pipefail
           echo "::group::📦 Building final global manifest JSON"
 
+          release="${{ needs.prepare.outputs.release_version }}"
           immich="${{ needs.prepare.outputs.immich_version }}"
+          ffmpeg="${{ needs.prepare.outputs.ffmpeg_version }}"
           node="${{ needs.prepare.outputs.node_version }}"
           pnpm="${{ needs.prepare.outputs.pnpm_version }}"
           mise="${{ needs.prepare.outputs.mise_version }}"
@@ -615,11 +678,13 @@ jobs:
           echo "peak_ram=$peak_ram"   >> "$GITHUB_OUTPUT"
           echo "disk_used=$disk_used" >> "$GITHUB_OUTPUT"
 
-          outfile="/tmp/immich-v${immich}-manifest.json"
+          outfile="/tmp/immich-v${release}-manifest.json"
 
           # Base JSON
           jq -n \
+            --arg release "$release" \
             --arg immich "$immich" \
+            --arg ffmpeg "$ffmpeg" \
             --arg node "$node" \
             --arg pnpm "$pnpm" \
             --arg python "$python" \
@@ -629,15 +694,17 @@ jobs:
             --arg peak_ram "$peak_ram" \
             --arg disk_used "$disk_used" \
             '{
-              immich_version: $immich,
-              node_version:   $node,
-              pnpm_version:   $pnpm,
-              python_version: $python,
-              mise_version:   $mise,
-              uv_version:     $uv,
-              exec_time:      $exec_time,
-              peak_ram:       $peak_ram,
-              disk_used:      $disk_used
+              release_version: $release,
+              immich_version:  $immich,
+              ffmpeg_version:  $ffmpeg,
+              node_version:    $node,
+              pnpm_version:    $pnpm,
+              python_version:  $python,
+              mise_version:    $mise,
+              uv_version:      $uv,
+              exec_time:       $exec_time,
+              peak_ram:        $peak_ram,
+              disk_used:       $disk_used
             }' > "$outfile"
 
           # Inject per-distro / per-arch metadata
@@ -708,11 +775,11 @@ jobs:
       - name: 🚀 Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: immich-v${{ needs.prepare.outputs.immich_version }}
-          name:     "immich v${{ needs.prepare.outputs.immich_version }}"
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name:     "immich v${{ needs.prepare.outputs.release_version }}"
           files:    artifacts/**/*
           body: |
-            ## 🚀 immich v${{ needs.prepare.outputs.immich_version }} for YunoHost
+            ## 🚀 immich v${{ needs.prepare.outputs.release_version }} for YunoHost
 
             This release was automatically built using the multi‑architecture build workflow.
 
@@ -726,6 +793,7 @@ jobs:
 
             **Source Components**
             - immich: `${{ needs.prepare.outputs.immich_version }}`
+            - jellyfin-ffmpeg: `${{ needs.prepare.outputs.ffmpeg_version }}`
             - libheif: `${{ needs.prepare.outputs.libheif_version }}`
             - libvips: `${{ needs.prepare.outputs.vips_version }}`
 
