@@ -285,6 +285,12 @@ jobs:
           version: ${{ needs.prepare.outputs.pnpm_version }}
           runtime: node@${{ needs.prepare.outputs.node_version }}
 
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@v3
+        with:
+          version: ${{ needs.prepare.outputs.pnpm_version }}
+          runtime: node@${{ needs.prepare.outputs.node_version }}
+
       - name: Install mise
         uses: jdx/mise-action@v4
         with:
