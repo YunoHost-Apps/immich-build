@@ -43,7 +43,10 @@ jobs:
       python_version:  ${{ steps.get-versions.outputs.python_version }}
       libheif_version: ${{ steps.get-versions.outputs.libheif_version }}
       vips_version:    ${{ steps.get-versions.outputs.vips_version }}
-      ffmpeg_version:    ${{ steps.get-versions.outputs.ffmpeg_version }}
+      ffmpeg_version:  ${{ steps.get-versions.outputs.ffmpeg_version }}
+      rust_toolchain:  ${{ steps.get-versions.outputs.rust_toolchain }}
+      rust_components: ${{ steps.get-versions.outputs.rust_components }}
+
       should_build:    ${{ steps.check-version.outputs.should_build }}
       matrix_debian:   ${{ steps.set-matrix.outputs.matrix_debian }}
       matrix_arch:     ${{ steps.set-matrix.outputs.matrix_arch }}
@@ -115,6 +118,17 @@ jobs:
           FFMPEG_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools."github:jellyfin/jellyfin-ffmpeg".version')
           echo "ffmpeg_version=$FFMPEG_VERSION" >> $GITHUB_OUTPUT
+
+          RUST_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+            | tomlq -r '.tools.rust.version')
+          RUST_PROFILE=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+            | tomlq -r '.tools.rust.profile')
+          RUST_TOOLCHAIN="$RUST_VERSION RUST_PROFILE=\"$RUST_PROFILE\""
+          echo "rust_toolchain=$RUST_TOOLCHAIN" >> $GITHUB_OUTPUT
+
+          RUST_COMPONENTS=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+            | tomlq -r '.tools.rust.components')
+          echo "rust_components=$RUST_COMPONENTS" >> $GITHUB_OUTPUT
 
       - uses: actions/checkout@v7
 
@@ -259,7 +273,8 @@ jobs:
             libcgif-dev \
             libimagequant-dev \
             libraw-dev \
-            jq
+            jq \
+            nasm
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -286,6 +301,12 @@ jobs:
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
         with:
           version: ${{ needs.prepare.outputs.uv_version }}
+
+      - name: Install rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ needs.prepare.outputs.rust_toolchain }}
+          components: ${{ needs.prepare.outputs.rust_components }}
 
 
 
@@ -416,12 +437,6 @@ jobs:
             sed -i 's@github:extism/js-pdk@github:ewilly/js-pdk@g' "mise.toml"
           fi
 
-          # Patch helmet.json: disable upgrade-insecure-requests for HTTP access (cf. https://github.com/community-scripts/ProxmoxVE/issues/13597)
-          # if [[ -f "server/helmet.json" ]]; then
-          #   jq '.contentSecurityPolicy.directives["upgrade-insecure-requests"] = null' "server/helmet.json" > "server/helmet.json.tmp"
-          #   mv "server/helmet.json.tmp" "server/helmet.json"
-          # fi
-
           echo "::endgroup::"
 
 
@@ -432,10 +447,9 @@ jobs:
           cd "$source_dir/server"
           export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
           export CI=1
+          pnpm --filter @immich/native-core build
           pnpm --filter @immich/sdk --filter @immich/plugin-sdk --filter immich build
           pnpm --filter immich --prod --no-optional deploy "$app_dir"
-          export SHARP_FORCE_GLOBAL_LIBVIPS=true
-          pnpm --dir "$app_dir/node_modules/sharp" exec npm run build
           cp "$app_dir/package.json" "$app_dir/bin/"
           echo "{}" > "$app_dir/build-lock.json"
           sed -i "s@^start@./start@g" "$app_dir/bin/immich-admin"
@@ -462,7 +476,7 @@ jobs:
           echo "::group::🔌 Building immich plugins"
           cd "$source_dir"
           export MISE_TRUSTED_CONFIG_PATHS="$source_dir"/mise.toml
-          export MISE_DISABLE_TOOLS=github:jellyfin/jellyfin-ffmpeg
+          export MISE_DISABLE_TOOLS=github:jellyfin/jellyfin-ffmpeg,java,terragrunt,opentofu,restic,rust,npm:@openapitools/openapi-generator-cli,npm:oazapfts
           mise //:plugins
           mkdir -p "$plugin_dir"
           cp -r ./packages/plugin-core/dist "$plugin_dir/"
