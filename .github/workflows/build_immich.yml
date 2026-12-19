@@ -31,6 +31,10 @@ jobs:
 
   prepare:
     runs-on: ubuntu-latest
+
+    env:
+      CURL_OPTS: "--fail --location --retry 3 --retry-delay 2 --silent --location"
+
     outputs:
       release_version: ${{ steps.check-version.outputs.release_version }}
       release_tag:     ${{ steps.check-version.outputs.release_tag }}
@@ -77,53 +81,47 @@ jobs:
             IMMICH_VERSION="${IMMICH_VERSION#v}"
           else
             # Cron or manual mode without version in input => use latest
-            IMMICH_VERSION=$(curl -sIL https://github.com/immich-app/immich/releases/latest \
-              | grep -i location | sed -n 's@.*/tag/v\([^"]*\).*@\1@p' | tr -d '\r[:space:]')
+            IMMICH_VERSION=$(curl $CURL_OPTS https://api.github.com/repos/immich-app/immich/releases/latest \
+              | jq -r '.tag_name' | sed 's@^v@@')
           fi
           echo "immich_version=$IMMICH_VERSION" >> $GITHUB_OUTPUT
 
-          NODE_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+          NODE_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.node')
           echo "node_version=$NODE_VERSION" >> $GITHUB_OUTPUT
 
-          PNPM_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+          PNPM_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.pnpm')
           echo "pnpm_version=$PNPM_VERSION" >> $GITHUB_OUTPUT
 
-          MISE_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
+          MISE_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
             | sed -nE 's@.*mise:([0-9]+\.[0-9]+\.[0-9]+).*@\1@p' | head -n 1)
-          # Temporary fixing glibc requirement issue with mise > 2026.6.x and < 2026.7.4
-          if dpkg --compare-versions "$MISE_VERSION" lt 2026.7.4; then
-            MISE_LATEST_VERSION_RELEASED=$(curl -s https://api.github.com/repos/jdx/mise/releases/latest \
-              | jq -r '.tag_name' | sed 's@^v@@')
-            MISE_VERSION="$MISE_LATEST_VERSION_RELEASED"
-          fi
           echo "mise_version=$MISE_VERSION" >> $GITHUB_OUTPUT
 
-          UV_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/machine-learning/Dockerfile \
+          UV_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/machine-learning/Dockerfile \
             | sed -nE 's@.*uv:([0-9]+\.[0-9]+\.[0-9]+).*@\1@p' | head -n 1)
           echo "uv_version=$UV_VERSION" >> $GITHUB_OUTPUT
 
-          PYTHON_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/machine-learning/.python-version)
+          PYTHON_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/machine-learning/.python-version)
           echo "python_version=$PYTHON_VERSION" >> $GITHUB_OUTPUT
 
-          LIBHEIF_LATEST_VERSION_RELEASED=$(curl -s https://api.github.com/repos/strukturag/libheif/releases/latest \
+          LIBHEIF_LATEST_VERSION_RELEASED=$(curl $CURL_OPTS https://api.github.com/repos/strukturag/libheif/releases/latest \
             | jq -r '.tag_name' | sed 's@^v@@')
           echo "libheif_version=$LIBHEIF_LATEST_VERSION_RELEASED" >> $GITHUB_OUTPUT
 
-          VIPS_LATEST_VERSION_RELEASED=$(curl -s https://api.github.com/repos/libvips/libvips/releases/latest \
+          VIPS_LATEST_VERSION_RELEASED=$(curl $CURL_OPTS https://api.github.com/repos/libvips/libvips/releases/latest \
             | jq -r '.tag_name' | sed 's@^v@@')
           echo "vips_version=$VIPS_LATEST_VERSION_RELEASED" >> $GITHUB_OUTPUT
 
-          FFMPEG_VERSION=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+          FFMPEG_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools."github:jellyfin/jellyfin-ffmpeg".version')
           echo "ffmpeg_version=$FFMPEG_VERSION" >> $GITHUB_OUTPUT
 
-          RUST_TOOLCHAIN=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+          RUST_TOOLCHAIN=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.rust.version')
           echo "rust_toolchain=$RUST_TOOLCHAIN" >> $GITHUB_OUTPUT
 
-          RUST_COMPONENTS=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
+          RUST_COMPONENTS=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.rust.components')
           echo "rust_components=$RUST_COMPONENTS" >> $GITHUB_OUTPUT
 
@@ -173,6 +171,12 @@ jobs:
 
           MATRIX_ARCH=$(echo "$arch" | jq -R -s -c 'split(",") | map(gsub("^\\s+|\\s+$"; ""))')
           echo "matrix_arch=$MATRIX_ARCH" >> $GITHUB_OUTPUT
+
+      - name: Afficher tous les outputs
+        id: print-outputs
+        run: |
+          echo "✅ Contenu de \$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
 
 
 
