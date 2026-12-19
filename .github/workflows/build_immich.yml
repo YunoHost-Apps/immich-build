@@ -141,7 +141,7 @@ jobs:
 
           # Retrieve all existing tags containing <BASE>
           TAGS_COUNT=$(git ls-remote --tags https://github.com/YunoHost-Apps/immich-build \
-            | sed 's/.*immich-v//' | grep ${BASE} | wc -l)
+            | sed 's/.*immich-v//' | grep -F -c -- "$BASE" || test "$?" -eq 1)
 
           if [ "$TAGS_COUNT" -eq "0" ]; then
             # First release for that version
