@@ -176,7 +176,9 @@ jobs:
         id: print-outputs
         run: |
           echo "✅ Contenu de \$GITHUB_OUTPUT"
-          cat "$GITHUB_OUTPUT"
+          echo '${{ toJSON(steps.get-versions.outputs) }}' | jq .
+          echo '${{ toJSON(steps.check-version.outputs) }}' | jq .
+          echo '${{ toJSON(steps.set-matrix.outputs) }}' | jq .
 
 
 
