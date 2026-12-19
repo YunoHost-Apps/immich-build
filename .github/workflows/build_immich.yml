@@ -121,7 +121,6 @@ jobs:
 
           RUST_TOOLCHAIN=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.rust.version')
-          RUST_TOOLCHAIN="$RUST_VERSION RUST_PROFILE=\"$RUST_PROFILE\""
           echo "rust_toolchain=$RUST_TOOLCHAIN" >> $GITHUB_OUTPUT
 
           RUST_COMPONENTS=$(curl -s https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
