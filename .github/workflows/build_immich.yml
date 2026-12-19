@@ -453,8 +453,8 @@ jobs:
           ######################################################################
           echo "::group::🌐 Building immich web + sdk + cli"
           cd "$source_dir"
+          echo "packageImportMethod: hardlink" >>./pnpm-workspace.yaml
           pnpm --filter @immich/sdk --filter immich-web --frozen-lockfile --force install
-          unset SHARP_FORCE_GLOBAL_LIBVIPS
           pnpm --filter @immich/sdk --filter immich-web --filter @immich/cli build
           pnpm --filter @immich/cli --prod --no-optional deploy "$app_dir/cli"
           cp -a web/build "$app_dir/www/"
@@ -469,7 +469,8 @@ jobs:
           cd "$source_dir"
           export MISE_TRUSTED_CONFIG_PATHS="$source_dir"/mise.toml
           export MISE_DISABLE_TOOLS=github:jellyfin/jellyfin-ffmpeg,java,terragrunt,opentofu,restic,rust,npm:@openapitools/openapi-generator-cli,npm:oazapfts
-          mise //:plugins
+          mise exec -- pnpm --filter @immich/sdk --filter @immich/plugin-sdk --filter @immich/plugin-core install --frozen-lockfile
+          mise exec -- pnpm --filter @immich/sdk --filter @immich/plugin-sdk --filter @immich/plugin-core build
           mkdir -p "$plugin_dir"
           cp -r ./packages/plugin-core/dist "$plugin_dir/"
           cp ./packages/plugin-core/manifest.json "$plugin_dir/"
