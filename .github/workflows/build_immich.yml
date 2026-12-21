@@ -130,11 +130,11 @@ jobs:
           echo "rust_components=$RUST_COMPONENTS" >> $GITHUB_OUTPUT
 
           FUTO_RESTIC_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
-            | sed -nE 's@.*restic:(.*)-futo.*\@sha256.*@v\1@p' | head -n 1)
+            | sed -nE 's@.*restic:(.*)-futo.*\@sha256.*@\1@p' | head -n 1)
           echo "futo_restic_version=$FUTO_RESTIC_VERSION" >> $GITHUB_OUTPUT
 
           FUTO_RESTIC_PROXY_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
-            | sed -nE 's@.*restic-proxy:(.*)\@sha256.*@\1@p' | head -n 1)
+            | sed -nE 's@.*restic-proxy:v(.*)\@sha256.*@\1@p' | head -n 1)
           echo "futo_restic_proxy_version=$FUTO_RESTIC_PROXY_VERSION" >> $GITHUB_OUTPUT
 
       - uses: actions/checkout@v7
@@ -354,7 +354,7 @@ jobs:
           ml_cache_dir="${{ needs.prepare.outputs.ml_cache_dir }}"
           geodata_dir="${{ needs.prepare.outputs.geodata_dir }}"
           futo_dir="${{ needs.prepare.outputs.futo_dir }}"
-          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir" "$geodata_dir" "$futo_dir"
+          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir" "$futo_dir"
           echo "::endgroup::"
 
 
@@ -505,7 +505,7 @@ jobs:
           mkdir -p "/tmp/futo_backup/restic"
           cd "/tmp/futo_backup/restic"
           curl $CURL_OPTS -o restic.tgz \
-            https://github.com/futo-org/restic/archive/refs/tags/${{ needs.prepare.outputs.futo_restic_version }}.tar.gz
+            https://github.com/futo-org/restic/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_version }}.tar.gz
           tar xzf restic.tgz --strip-components=1
           rm restic.tgz
           GO_VERSION="$(awk '/^go /{print $2}' go.mod)"
@@ -513,7 +513,7 @@ jobs:
 
           mkdir -p "/tmp/futo_backup/restic_proxy"
           curl $CURL_OPTS -o restic_proxy.tgz \
-            https://github.com/futo-org/restic/archive/refs/tags/${{ needs.prepare.outputs.futo_restic_proxy_version }}.tar.gz
+            https://github.com/futo-org/restic/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_proxy_version }}.tar.gz
           tar xzf restic_proxy.tgz --strip-components=1
           rm restic_proxy.tgz
           cd "packages/restic-proxy"
@@ -547,6 +547,7 @@ jobs:
           ######################################################################
           echo "::group::🗺️ Adding geodata"
           cd /tmp
+          mkdir -p "$geodata_dir"
           curl $CURL_OPTS "https://download.geonames.org/export/dump/admin1CodesASCII.txt"
           curl $CURL_OPTS "https://download.geonames.org/export/dump/admin2Codes.txt"
           curl $CURL_OPTS "https://download.geonames.org/export/dump/cities500.zip"
