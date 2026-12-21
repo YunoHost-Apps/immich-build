@@ -33,37 +33,40 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      CURL_OPTS: "--fail --location --retry 3 --retry-delay 2 --silent --location"
+      CURL_OPTS: "--fail --retry 3 --retry-delay 2 --silent --location"
 
     outputs:
       release_version: ${{ steps.check-version.outputs.release_version }}
       release_tag:     ${{ steps.check-version.outputs.release_tag }}
 
-      immich_version:  ${{ steps.get-versions.outputs.immich_version }}
-      node_version:    ${{ steps.get-versions.outputs.node_version }}
-      pnpm_version:    ${{ steps.get-versions.outputs.pnpm_version }}
-      mise_version:    ${{ steps.get-versions.outputs.mise_version }}
-      uv_version:      ${{ steps.get-versions.outputs.uv_version }}
-      python_version:  ${{ steps.get-versions.outputs.python_version }}
-      libheif_version: ${{ steps.get-versions.outputs.libheif_version }}
-      vips_version:    ${{ steps.get-versions.outputs.vips_version }}
-      ffmpeg_version:  ${{ steps.get-versions.outputs.ffmpeg_version }}
-      rust_toolchain:  ${{ steps.get-versions.outputs.rust_toolchain }}
-      rust_components: ${{ steps.get-versions.outputs.rust_components }}
+      immich_version:            ${{ steps.get-versions.outputs.immich_version }}
+      node_version:              ${{ steps.get-versions.outputs.node_version }}
+      pnpm_version:              ${{ steps.get-versions.outputs.pnpm_version }}
+      mise_version:              ${{ steps.get-versions.outputs.mise_version }}
+      uv_version:                ${{ steps.get-versions.outputs.uv_version }}
+      python_version:            ${{ steps.get-versions.outputs.python_version }}
+      libheif_version:           ${{ steps.get-versions.outputs.libheif_version }}
+      vips_version:              ${{ steps.get-versions.outputs.vips_version }}
+      ffmpeg_version:            ${{ steps.get-versions.outputs.ffmpeg_version }}
+      rust_toolchain:            ${{ steps.get-versions.outputs.rust_toolchain }}
+      rust_components:           ${{ steps.get-versions.outputs.rust_components }}
+      futo_restic_version:       ${{ steps.get-versions.outputs.futo_restic_version }}
+      futo_restic_proxy_version: ${{ steps.get-versions.outputs.futo_restic_proxy_version }}
 
-      should_build:    ${{ steps.check-version.outputs.should_build }}
-      matrix_debian:   ${{ steps.set-matrix.outputs.matrix_debian }}
-      matrix_arch:     ${{ steps.set-matrix.outputs.matrix_arch }}
+      should_build:              ${{ steps.check-version.outputs.should_build }}
+      matrix_debian:             ${{ steps.set-matrix.outputs.matrix_debian }}
+      matrix_arch:               ${{ steps.set-matrix.outputs.matrix_arch }}
 
-      install_dir:     /var/www/immich
-      source_dir:      /var/www/immich/source
-      vips_dir:        /var/www/immich/vips
-      ffmpeg_dir:      /var/www/immich/ffmpeg
-      app_dir:         /var/www/immich/immich/app
-      plugin_dir:      /var/www/immich/immich/app/plugins/immich-plugin-core
-      ml_dir:          /var/www/immich/immich/app/machine-learning
-      ml_cache_dir:    /var/www/immich/immich/.cache_ml
-      geodata_dir:     /var/www/immich/immich/app/geodata
+      install_dir:               /var/www/immich
+      source_dir:                /var/www/immich/source
+      vips_dir:                  /var/www/immich/vips
+      ffmpeg_dir:                /var/www/immich/ffmpeg
+      app_dir:                   /var/www/immich/immich/app
+      plugin_dir:                /var/www/immich/immich/app/plugins/immich-plugin-core
+      ml_dir:                    /var/www/immich/immich/app/machine-learning
+      ml_cache_dir:              /var/www/immich/immich/.cache_ml
+      geodata_dir:               /var/www/immich/immich/app/geodata
+      futo_dir:                  /var/www/immich/futo
 
     steps:
 
@@ -125,6 +128,14 @@ jobs:
           RUST_COMPONENTS=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
             | tomlq -r '.tools.rust.components')
           echo "rust_components=$RUST_COMPONENTS" >> $GITHUB_OUTPUT
+
+          FUTO_RESTIC_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
+            | sed -nE 's@.*restic:(.*)-futo.*\@sha256.*@\1@p' | head -n 1)
+          echo "futo_restic_version=$FUTO_RESTIC_VERSION" >> $GITHUB_OUTPUT
+
+          FUTO_RESTIC_PROXY_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
+            | sed -nE 's@.*restic-proxy:v(.*)\@sha256.*@\1@p' | head -n 1)
+          echo "futo_restic_proxy_version=$FUTO_RESTIC_PROXY_VERSION" >> $GITHUB_OUTPUT
 
       - uses: actions/checkout@v7
 
@@ -208,6 +219,7 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
       CI: 1
       CURL_OPTS: "--fail --location --retry 3 --retry-delay 2"
+      CGO_ENABLED: 0
 
     outputs:
       exec_time:    ${{ steps.build-immich.outputs.exec_time }}
@@ -303,6 +315,11 @@ jobs:
           components: ${{ needs.prepare.outputs.rust_components }}
           build-warnings: allow
 
+      - name: Install go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+
 
 
       ##########################################################################
@@ -336,7 +353,8 @@ jobs:
           ml_dir="${{ needs.prepare.outputs.ml_dir }}"
           ml_cache_dir="${{ needs.prepare.outputs.ml_cache_dir }}"
           geodata_dir="${{ needs.prepare.outputs.geodata_dir }}"
-          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir" "$geodata_dir"
+          futo_dir="${{ needs.prepare.outputs.futo_dir }}"
+          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir" "$futo_dir"
           echo "::endgroup::"
 
 
@@ -480,6 +498,32 @@ jobs:
 
 
           ######################################################################
+          # FUTO BACKUP
+          ######################################################################
+          echo "::group::🧠 Building FUTO backup stack"
+
+          mkdir -p "/tmp/futo_backup/restic"
+          cd "/tmp/futo_backup/restic"
+          curl $CURL_OPTS -o restic.tgz \
+            https://github.com/futo-org/restic/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_version }}.tar.gz
+          tar xzf restic.tgz --strip-components=1
+          rm restic.tgz
+          GO_VERSION="$(awk '/^go /{print $2}' go.mod)"
+          GOTOOLCHAIN="go${GO_VERSION}" go build -o "$futo_dir/restic" ./cmd/restic
+
+          mkdir -p "/tmp/futo_backup/restic_proxy"
+          curl $CURL_OPTS -o restic_proxy.tgz \
+            https://github.com/futo-org/backups/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_proxy_version }}.tar.gz
+          tar xzf restic_proxy.tgz --strip-components=1
+          rm restic_proxy.tgz
+          cd "packages/restic-proxy"
+          GO_VERSION="$(awk '/^go /{print $2}' go.mod)"
+          GOTOOLCHAIN="go${GO_VERSION}" go build -o "$futo_dir/restic-proxy" .
+
+          echo "::endgroup::"
+
+
+          ######################################################################
           # MACHINE LEARNING
           ######################################################################
           echo "::group::🧠 Building ML stack"
@@ -502,19 +546,16 @@ jobs:
           # GEODATA
           ######################################################################
           echo "::group::🗺️ Adding geodata"
-          cd /tmp
-          curl $CURL_OPTS "https://download.geonames.org/export/dump/admin1CodesASCII.txt"
-          curl $CURL_OPTS "https://download.geonames.org/export/dump/admin2Codes.txt"
-          curl $CURL_OPTS "https://download.geonames.org/export/dump/cities500.zip"
-          curl $CURL_OPTS "https://download.geonames.org/export/dump/countryInfo.txt"
-          curl $CURL_OPTS "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
-          unzip "cities500.zip"
-          cp -a "admin1CodesASCII.txt" "$app_dir/geodata/"
-          cp -a "admin2Codes.txt" "$app_dir/geodata/"
-          cp -a "cities500.txt" "$app_dir/geodata/"
-          cp -a "countryInfo.txt" "$app_dir/geodata/"
-          cp -a "ne_10m_admin_0_countries.geojson" "$app_dir/geodata/"
-          date --iso-8601=seconds | tr -d "\n" > "$app_dir/geodata/geodata-date.txt"
+          mkdir -p "$geodata_dir"
+          cd "$geodata_dir"
+          curl $CURL_OPTS -O "https://download.geonames.org/export/dump/admin1CodesASCII.txt"
+          curl $CURL_OPTS -O "https://download.geonames.org/export/dump/admin2Codes.txt"
+          curl $CURL_OPTS -O "https://download.geonames.org/export/dump/cities500.zip"
+          curl $CURL_OPTS -O "https://download.geonames.org/export/dump/countryInfo.txt"
+          curl $CURL_OPTS -O "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
+          unzip -q "cities500.zip"
+          rm cities500.zip
+          date --iso-8601=seconds | tr -d "\n" > "geodata-date.txt"
           echo "::endgroup::"
 
 
