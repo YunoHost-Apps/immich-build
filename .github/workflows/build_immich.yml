@@ -63,6 +63,7 @@ jobs:
       plugin_dir:      /var/www/immich/immich/app/plugins/immich-plugin-core
       ml_dir:          /var/www/immich/immich/app/machine-learning
       ml_cache_dir:    /var/www/immich/immich/.cache_ml
+      geodata_dir:     /var/www/immich/immich/app/geodata
 
     steps:
 
@@ -334,7 +335,8 @@ jobs:
           plugin_dir="${{ needs.prepare.outputs.plugin_dir }}"
           ml_dir="${{ needs.prepare.outputs.ml_dir }}"
           ml_cache_dir="${{ needs.prepare.outputs.ml_cache_dir }}"
-          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir"
+          geodata_dir="${{ needs.prepare.outputs.geodata_dir }}"
+          mkdir -p "$install_dir" "$source_dir" "$vips_dir" "$ml_cache_dir" "$geodata_dir"
           echo "::endgroup::"
 
 
@@ -494,6 +496,27 @@ jobs:
           cp -a ann "$ml_dir/"
           cp -a immich_ml "$ml_dir/"
           echo "::endgroup::"
+
+
+          ######################################################################
+          # GEODATA
+          ######################################################################
+          echo "::group::🗺️ Adding geodata"
+          cd /tmp
+          curl $CURL_OPTS "https://download.geonames.org/export/dump/admin1CodesASCII.txt"
+          curl $CURL_OPTS "https://download.geonames.org/export/dump/admin2Codes.txt"
+          curl $CURL_OPTS "https://download.geonames.org/export/dump/cities500.zip"
+          curl $CURL_OPTS "https://download.geonames.org/export/dump/countryInfo.txt"
+          curl $CURL_OPTS "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
+          unzip "cities500.zip"
+          cp -a "admin1CodesASCII.txt" "$app_dir/geodata/"
+          cp -a "admin2Codes.txt" "$app_dir/geodata/"
+          cp -a "cities500.txt" "$app_dir/geodata/"
+          cp -a "countryInfo.txt" "$app_dir/geodata/"
+          cp -a "ne_10m_admin_0_countries.geojson" "$app_dir/geodata/"
+          date --iso-8601=seconds | tr -d "\n" > "$app_dir/geodata/geodata-date.txt"
+          echo "::endgroup::"
+
 
           ######################################################################
           # CLEANUP
