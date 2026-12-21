@@ -513,7 +513,7 @@ jobs:
 
           mkdir -p "/tmp/futo_backup/restic_proxy"
           curl $CURL_OPTS -o restic_proxy.tgz \
-            https://github.com/futo-org/restic/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_proxy_version }}.tar.gz
+            https://github.com/futo-org/backups/archive/refs/tags/v${{ needs.prepare.outputs.futo_restic_proxy_version }}.tar.gz
           tar xzf restic_proxy.tgz --strip-components=1
           rm restic_proxy.tgz
           cd "packages/restic-proxy"
