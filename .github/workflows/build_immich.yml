@@ -90,16 +90,17 @@ jobs:
           fi
           echo "immich_version=$IMMICH_VERSION" >> $GITHUB_OUTPUT
 
-          NODE_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
-            | tomlq -r '.tools.node')
+          cd /tmp
+          curl $CURL_OPTS -O "https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml"
+          curl $CURL_OPTS -O "https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile"
+
+          NODE_VERSION=$(cat mise.toml | tomlq -r '.tools.node')
           echo "node_version=$NODE_VERSION" >> $GITHUB_OUTPUT
 
-          PNPM_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
-            | tomlq -r '.tools.pnpm')
+          PNPM_VERSION=$(cat mise.toml | tomlq -r '.tools.pnpm')
           echo "pnpm_version=$PNPM_VERSION" >> $GITHUB_OUTPUT
 
-          MISE_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
-            | sed -nE 's@.*mise:([0-9]+\.[0-9]+\.[0-9]+).*@\1@p' | head -n 1)
+          MISE_VERSION=$(cat Dockerfile | sed -nE 's@.*mise:([0-9]+\.[0-9]+\.[0-9]+).*@\1@p' | head -n 1)
           echo "mise_version=$MISE_VERSION" >> $GITHUB_OUTPUT
 
           UV_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/machine-learning/Dockerfile \
@@ -117,24 +118,19 @@ jobs:
             | jq -r '.tag_name' | sed 's@^v@@')
           echo "vips_version=$VIPS_LATEST_VERSION_RELEASED" >> $GITHUB_OUTPUT
 
-          FFMPEG_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
-            | tomlq -r '.tools."github:jellyfin/jellyfin-ffmpeg".version')
+          FFMPEG_VERSION=$(cat mise.toml | tomlq -r '.tools."github:jellyfin/jellyfin-ffmpeg".version')
           echo "ffmpeg_version=$FFMPEG_VERSION" >> $GITHUB_OUTPUT
 
-          RUST_TOOLCHAIN=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
-            | tomlq -r '.tools.rust.version')
+          RUST_TOOLCHAIN=$(cat mise.toml | tomlq -r '.tools.rust.version')
           echo "rust_toolchain=$RUST_TOOLCHAIN" >> $GITHUB_OUTPUT
 
-          RUST_COMPONENTS=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/mise.toml \
-            | tomlq -r '.tools.rust.components')
+          RUST_COMPONENTS=$(cat mise.toml | tomlq -r '.tools.rust.components')
           echo "rust_components=$RUST_COMPONENTS" >> $GITHUB_OUTPUT
 
-          FUTO_RESTIC_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
-            | sed -nE 's@.*restic:(.*)-futo.*\@sha256.*@\1@p' | head -n 1)
+          FUTO_RESTIC_VERSION=$(cat Dockerfile | sed -nE 's@.*restic:(.*)-futo.*\@sha256.*@\1@p' | head -n 1)
           echo "futo_restic_version=$FUTO_RESTIC_VERSION" >> $GITHUB_OUTPUT
 
-          FUTO_RESTIC_PROXY_VERSION=$(curl $CURL_OPTS https://raw.githubusercontent.com/immich-app/immich/refs/tags/v$IMMICH_VERSION/server/Dockerfile \
-            | sed -nE 's@.*restic-proxy:v(.*)\@sha256.*@\1@p' | head -n 1)
+          FUTO_RESTIC_PROXY_VERSION=$(cat Dockerfile | sed -nE 's@.*restic-proxy:v(.*)\@sha256.*@\1@p' | head -n 1)
           echo "futo_restic_proxy_version=$FUTO_RESTIC_PROXY_VERSION" >> $GITHUB_OUTPUT
 
       - uses: actions/checkout@v7
@@ -222,9 +218,11 @@ jobs:
       CGO_ENABLED: 0
 
     outputs:
-      exec_time:    ${{ steps.build-immich.outputs.exec_time }}
-      peak_ram:     ${{ steps.build-immich.outputs.peak_ram }}
-      disk_used:    ${{ steps.build-immich.outputs.disk_used }}
+      futo_restic_go:       ${{ steps.build-immich.outputs.futo_restic_go }}
+      futo_restic_proxy_go: ${{ steps.build-immich.outputs.futo_restic_proxy_go }}
+      exec_time:            ${{ steps.build-immich.outputs.exec_time }}
+      peak_ram:             ${{ steps.build-immich.outputs.peak_ram }}
+      disk_used:            ${{ steps.build-immich.outputs.disk_used }}
 
     steps:
 
@@ -505,7 +503,7 @@ jobs:
           ######################################################################
           # FUTO BACKUP
           ######################################################################
-          echo "::group::🧠 Building FUTO backup stack"
+          echo "::group::🧠 Building Futo backup stack"
 
           mkdir -p "/tmp/futo_backup/restic"
           cd "/tmp/futo_backup/restic"
@@ -514,6 +512,7 @@ jobs:
           tar xzf restic.tgz --strip-components=1
           rm restic.tgz
           GO_VERSION="$(awk '/^go /{print $2}' go.mod)"
+          echo "futo_restic_go=$GO_VERSION" >> $GITHUB_OUTPUT
           GOTOOLCHAIN="go${GO_VERSION}" go build -o "$futo_dir/restic" ./cmd/restic
 
           mkdir -p "/tmp/futo_backup/restic_proxy"
@@ -523,6 +522,7 @@ jobs:
           rm restic_proxy.tgz
           cd "packages/restic-proxy"
           GO_VERSION="$(awk '/^go /{print $2}' go.mod)"
+          echo "futo_restic_proxy_go=$GO_VERSION" >> $GITHUB_OUTPUT
           GOTOOLCHAIN="go${GO_VERSION}" go build -o "$futo_dir/restic-proxy" .
 
           echo "::endgroup::"
@@ -621,11 +621,15 @@ jobs:
           arch="${{ matrix.arch }}"
           immich="${{ needs.prepare.outputs.immich_version }}"
           ffmpeg="${{ needs.prepare.outputs.ffmpeg_version }}"
+          futo_restic="${{ steps.get-versions.outputs.futo_restic_version }}"
+          futo_restic_proxy="${{ steps.get-versions.outputs.futo_restic_proxy_version }}"
           node="${{ needs.prepare.outputs.node_version }}"
           pnpm="${{ needs.prepare.outputs.pnpm_version }}"
           mise="${{ needs.prepare.outputs.mise_version }}"
           uv="${{ needs.prepare.outputs.uv_version }}"
           python="${{ needs.prepare.outputs.python_version }}"
+          futo_restic_go="${{ steps.build-immich.outputs.futo_restic_go }}"
+          futo_restic_proxy_go="${{ steps.build-immich.outputs.futo_restic_proxy_go }}"
           exec_time="${{ steps.build-immich.outputs.exec_time }}"
           peak_ram="${{ steps.build-immich.outputs.peak_ram }}"
           disk_used="${{ steps.build-immich.outputs.disk_used }}"
@@ -645,32 +649,40 @@ jobs:
             --arg sha256 "$sha" \
             --arg immich "$immich" \
             --arg ffmpeg "$ffmpeg" \
+            --arg futo_restic "$futo_restic" \
+            --arg futo_restic_proxy "$futo_restic_proxy" \
             --arg node "$node" \
             --arg pnpm "$pnpm" \
             --arg python "$python" \
             --arg mise "$mise" \
             --arg uv "$uv" \
+            --arg futo_restic_go "$futo_restic_go" \
+            --arg futo_restic_proxy_go "$futo_restic_proxy_go" \
             --arg exec_time "$exec_time" \
             --arg peak_ram "$peak_ram" \
             --arg disk_used "$disk_used" \
             '
             {
-              release_version: $release,
-              distro:          $distro,
-              arch:            $arch,
-              file:            $file,
-              url:             $url,
-              sha256:          $sha256,
-              immich_version:  $immich,
-              ffmpeg_version:  $ffmpeg,
-              node_version:    $node,
-              pnpm_version:    $pnpm,
-              python_version:  $python,
-              mise_version:    $mise,
-              uv_version:      $uv,
-              exec_time:       $exec_time,
-              peak_ram:        $peak_ram,
-              disk_used:       $disk_used
+              release_version:               $release,
+              distro:                        $distro,
+              arch:                          $arch,
+              file:                          $file,
+              url:                           $url,
+              sha256:                        $sha256,
+              immich_version:                $immich,
+              ffmpeg_version:                $ffmpeg,
+              futo_restic_version:           $futo_restic,
+              futo_restic_proxy_version :    $futo_restic_proxy,
+              node_version:                  $node,
+              pnpm_version:                  $pnpm,
+              python_version:                $python,
+              mise_version:                  $mise,
+              uv_version:                    $uv,
+              futo_restic_go_version :       $futo_restic_go,
+              futo_restic_proxy_go_version : $futo_restic_proxy_go,
+              exec_time:                     $exec_time,
+              peak_ram:                      $peak_ram,
+              disk_used:                     $disk_used
             }
             ' > "/tmp/meta-${distro}-${arch}.json"
 
@@ -732,12 +744,16 @@ jobs:
           release="${{ needs.prepare.outputs.release_version }}"
           immich="${{ needs.prepare.outputs.immich_version }}"
           ffmpeg="${{ needs.prepare.outputs.ffmpeg_version }}"
+          futo_restic="${{ steps.get-versions.outputs.futo_restic_version }}"
+          futo_restic_proxy="${{ steps.get-versions.outputs.futo_restic_proxy_version }}"
           node="${{ needs.prepare.outputs.node_version }}"
           pnpm="${{ needs.prepare.outputs.pnpm_version }}"
           mise="${{ needs.prepare.outputs.mise_version }}"
           uv="${{ needs.prepare.outputs.uv_version }}"
           python="${{ needs.prepare.outputs.python_version }}"
           rust="${{ needs.prepare.outputs.rust_toolchain }}"
+          futo_restic_go="${{ steps.build-immich.outputs.futo_restic_go }}"
+          futo_restic_proxy_go="${{ steps.build-immich.outputs.futo_restic_proxy_go }}"
 
           first_meta=$(ls meta/meta-*.json 2>/dev/null | head -n1 || true)
           if [ -n "$first_meta" ]; then
@@ -761,28 +777,36 @@ jobs:
             --arg release "$release" \
             --arg immich "$immich" \
             --arg ffmpeg "$ffmpeg" \
+            --arg futo_restic "$futo_restic" \
+            --arg futo_restic_proxy "$futo_restic_proxy" \
             --arg node "$node" \
             --arg pnpm "$pnpm" \
             --arg python "$python" \
             --arg mise "$mise" \
             --arg uv "$uv" \
             --arg rust "$rust" \
+            --arg futo_restic_go "$futo_restic_go" \
+            --arg futo_restic_proxy_go "$futo_restic_proxy_go" \
             --arg exec_time "$exec_time" \
             --arg peak_ram "$peak_ram" \
             --arg disk_used "$disk_used" \
             '{
-              release_version: $release,
-              immich_version:  $immich,
-              ffmpeg_version:  $ffmpeg,
-              node_version:    $node,
-              pnpm_version:    $pnpm,
-              python_version:  $python,
-              mise_version:    $mise,
-              uv_version:      $uv,
-              rust_toolchain:  $rust,
-              exec_time:       $exec_time,
-              peak_ram:        $peak_ram,
-              disk_used:       $disk_used
+              release_version:               $release,
+              immich_version:                $immich,
+              ffmpeg_version:                $ffmpeg,
+              futo_restic_version:           $futo_restic,
+              futo_restic_proxy_version :    $futo_restic_proxy,
+              node_version:                  $node,
+              pnpm_version:                  $pnpm,
+              python_version:                $python,
+              mise_version:                  $mise,
+              uv_version:                    $uv,
+              rust_toolchain:                $rust,
+              futo_restic_go_version :       $futo_restic_go,
+              futo_restic_proxy_go_version : $futo_restic_proxy_go,
+              exec_time:                     $exec_time,
+              peak_ram:                      $peak_ram,
+              disk_used:                     $disk_used
             }' > "$outfile"
 
           # Inject per-distro / per-arch metadata
@@ -874,6 +898,8 @@ jobs:
             - jellyfin-ffmpeg: `${{ needs.prepare.outputs.ffmpeg_version }}`
             - libheif: `${{ needs.prepare.outputs.libheif_version }}`
             - libvips: `${{ needs.prepare.outputs.vips_version }}`
+            - Futo restic: `${{ steps.get-versions.outputs.futo_restic_version }}`
+            - Futo restic-proxy: `${{ steps.get-versions.outputs.futo_restic_proxy_version }}`
 
             **Build Environment**
             - Node.js: `${{ needs.prepare.outputs.node_version }}`
@@ -882,6 +908,8 @@ jobs:
             - uv: `${{ needs.prepare.outputs.uv_version }}`
             - Python: `${{ needs.prepare.outputs.python_version }}`
             - Rust: `${{ needs.prepare.outputs.rust_toolchain }}`
+            - Go (for Futo restic) : `${{ steps.build-immich.outputs.futo_restic_go }}`
+            - Go (for Futo restic-proxy): `${{ steps.build-immich.outputs.futo_restic_proxy_go }}`
 
             ---
 
