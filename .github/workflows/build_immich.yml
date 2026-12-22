@@ -289,6 +289,11 @@ jobs:
             libcgif-dev \
             libimagequant-dev \
             libraw-dev \
+            liblcms2-dev \
+            libjxl-dev \
+            libopenjp2-7-dev \
+            librsvg2-dev \
+            libmagickwand-dev \
             jq \
             nasm
 
@@ -394,7 +399,7 @@ jobs:
             https://github.com/libvips/libvips/releases/download/v${{ needs.prepare.outputs.vips_version }}/vips-${{ needs.prepare.outputs.vips_version }}.tar.xz
           tar xf libvips.xz
           cd vips-*
-          meson setup build --prefix="$vips_dir" --libdir=lib -Dintrospection=disabled -Dtiff=disabled
+          meson setup build --prefix="$vips_dir" --libdir=lib -Dintrospection=disabled
           ninja -C build install
           echo "::endgroup::"
 
